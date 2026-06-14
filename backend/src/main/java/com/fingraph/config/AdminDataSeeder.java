@@ -23,17 +23,26 @@ public class AdminDataSeeder {
 
     @EventListener(ApplicationReadyEvent.class)
     public void seedAdmin() {
-        if (userRepository.findByUsername("Admin").isEmpty()) {
-            User admin = new User();
-            admin.setUsername("Admin");
-            admin.setEmail("admin@fingraph.ai");
-            admin.setPassword(passwordEncoder.encode("Admin@123"));
-            admin.setFullName("System Administrator");
-            admin.setRole("ADMIN");
-            admin.setIsActive(true);
+
+        User admin = userRepository
+                .findByUsername("Admin")
+                .orElse(new User());
+
+        admin.setUsername("Admin");
+        admin.setEmail("admin@fingraph.ai");
+        admin.setPassword(passwordEncoder.encode("Admin@123"));
+        admin.setFullName("System Administrator");
+        admin.setRole("ADMIN");
+        admin.setIsActive(true);
+
+        if (admin.getCreatedAt() == null) {
             admin.setCreatedAt(LocalDateTime.now());
-            userRepository.save(admin);
-            System.out.println("✅ Default Admin created: Admin / Admin@123");
         }
+
+        userRepository.save(admin);
+
+        System.out.println("✅ Admin account synchronized.");
+        System.out.println("Username: Admin");
+        System.out.println("Password: Admin@123");
     }
 }
