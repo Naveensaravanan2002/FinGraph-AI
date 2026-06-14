@@ -1,159 +1,97 @@
 package com.fingraph.simulator;
 
 import com.fingraph.dto.TransactionRequest;
-import com.fingraph.model.Account;
-import com.fingraph.repository.AccountRepository;
 import com.fingraph.service.TransactionService;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
+import org.neo4j.driver.Driver;
+import org.neo4j.driver.Session;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.time.LocalDateTime;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Random;
-import java.util.UUID;
+import java.util.*;
 
 @Component
 @EnableScheduling
 public class TransactionSimulator {
 
     private final TransactionService transactionService;
-    private final AccountRepository accountRepository;
+    private final Driver neo4jDriver;
     private final Random random = new Random();
 
-    private static final List<String> NORMAL_ACCOUNTS = Arrays.asList(
-        "ACC001", "ACC002", "ACC003", "ACC004", "ACC005"
+    private static final List<String> CLEAN_ACCOUNTS = List.of(
+        "ACC001","ACC002","ACC003","ACC004","ACC005",
+        "ACC006","ACC007","ACC008","ACC009","ACC010"
     );
 
-    private static final List<String> SUSPICIOUS_ACCOUNTS = Arrays.asList(
-        "ACC006", "ACC007", "ACC008", "ACC009", "ACC010"
+    private static final List<String> SUSPICIOUS_ACCOUNTS = List.of(
+        "ACC026","ACC027","ACC028","ACC029","ACC030",
+        "ACC036","ACC037","ACC044","ACC045","ACC046"
     );
 
-    public TransactionSimulator(TransactionService transactionService,
-                                  AccountRepository accountRepository) {
+    public TransactionSimulator(TransactionService transactionService, Driver neo4jDriver) {
         this.transactionService = transactionService;
-        this.accountRepository = accountRepository;
-    }
-
-    @EventListener(ApplicationReadyEvent.class)
-    public void seedInitialAccounts() {
-        List<String> allAccounts = Arrays.asList(
-            "ACC001", "ACC002", "ACC003", "ACC004", "ACC005",
-            "ACC006", "ACC007", "ACC008", "ACC009", "ACC010"
-        );
-
-        String[] names = {
-            "Ravi Kumar", "Priya Sharma", "Arjun Singh", "Meena Patel",
-            "Vikram Nair", "Shell Corp X", "Offshore Ltd", "Mule Account A",
-            "Layering Entity B", "Smurfing Network C"
-        };
-
-        String[] types = {
-            "PERSONAL", "PERSONAL", "PERSONAL", "PERSONAL", "PERSONAL",
-            "BUSINESS", "OFFSHORE", "PERSONAL", "BUSINESS", "PERSONAL"
-        };
-
-        for (int i = 0; i < allAccounts.size(); i++) {
-            String accountId = allAccounts.get(i);
-            if (accountRepository.findByAccountId(accountId).isEmpty()) {
-                Account account = new Account();
-                account.setAccountId(accountId);
-                account.setOwnerName(names[i]);
-                account.setEmail(accountId.toLowerCase() + "@bank.com");
-                account.setAccountType(types[i]);
-                account.setBalance(random.nextDouble() * 1000000);
-                account.setStatus("ACTIVE");
-                account.setRiskScore(0);
-                account.setRiskLevel("LOW");
-                account.setCreatedAt(LocalDateTime.now().minusDays(random.nextInt(365)));
-                account.setLastActivityAt(LocalDateTime.now());
-                account.setIsMule(false);
-                accountRepository.save(account);
-            }
-        }
+        this.neo4jDriver = neo4jDriver;
     }
 
     // Normal transaction every 30 seconds
     @Scheduled(fixedRate = 30000)
     public void simulateNormalTransaction() {
-        String from = NORMAL_ACCOUNTS.get(random.nextInt(NORMAL_ACCOUNTS.size()));
-        String to = NORMAL_ACCOUNTS.get(random.nextInt(NORMAL_ACCOUNTS.size()));
+        String from = CLEAN_ACCOUNTS.get(random.nextInt(CLEAN_ACCOUNTS.size()));
+        String to = CLEAN_ACCOUNTS.get(random.nextInt(CLEAN_ACCOUNTS.size()));
         if (from.equals(to)) return;
 
-        TransactionRequest request = new TransactionRequest();
-        request.setFromAccountId(from);
-        request.setToAccountId(to);
-        request.setAmount(1000 + random.nextDouble() * 50000);
-        request.setCurrency("INR");
-        request.setTransactionType("TRANSFER");
-
-        try {
-            transactionService.processTransaction(request);
-        } catch (Exception e) {
-            // ignore
-        }
+        TransactionRequest req = new TransactionRequest();
+        req.setFromAccountId(from);
+        req.setToAccountId(to);
+        req.setAmount(1000 + random.nextDouble() * 50000);
+        req.setCurrency("INR");
+        req.setTransactionType("TRANSFER");
+        try { transactionService.processTransaction(req); } catch (Exception ignored) {}
     }
 
-    // Suspicious circular transaction every 2 minutes
+    // Suspicious transaction every 2 minutes
     @Scheduled(fixedRate = 120000)
-    public void simulateCircularTransaction() {
-        try {
-            // A -> B -> C -> A (circular pattern)
-            double amount = 45000 + random.nextDouble() * 4000;
-
-            TransactionRequest t1 = new TransactionRequest();
-            t1.setFromAccountId("ACC006");
-            t1.setToAccountId("ACC007");
-            t1.setAmount(amount);
-            t1.setCurrency("INR");
-            t1.setTransactionType("TRANSFER");
-            transactionService.processTransaction(t1);
-
+    public void simulateSuspiciousTransaction() {
+        // Circular: ACC026 → ACC027 → ACC028 → ACC026
+        double amount = 43000 + random.nextDouble() * 6000;
+        try (Session session = neo4jDriver.session()) {
+            createLiveTransfer(session, "ACC026", "ACC027", amount);
             Thread.sleep(1000);
-
-            TransactionRequest t2 = new TransactionRequest();
-            t2.setFromAccountId("ACC007");
-            t2.setToAccountId("ACC008");
-            t2.setAmount(amount - 500);
-            t2.setCurrency("INR");
-            t2.setTransactionType("TRANSFER");
-            transactionService.processTransaction(t2);
-
+            createLiveTransfer(session, "ACC027", "ACC028", amount * 0.99);
             Thread.sleep(1000);
-
-            TransactionRequest t3 = new TransactionRequest();
-            t3.setFromAccountId("ACC008");
-            t3.setToAccountId("ACC006");
-            t3.setAmount(amount - 1000);
-            t3.setCurrency("INR");
-            t3.setTransactionType("TRANSFER");
-            transactionService.processTransaction(t3);
-
-        } catch (Exception e) {
-            // ignore
-        }
+            createLiveTransfer(session, "ACC028", "ACC026", amount * 0.98);
+        } catch (Exception ignored) {}
     }
 
-    // Structuring transaction every 3 minutes
+    // Structuring every 3 minutes
     @Scheduled(fixedRate = 180000)
     public void simulateStructuring() {
-        try {
+        try (Session session = neo4jDriver.session()) {
             for (int i = 0; i < 4; i++) {
-                TransactionRequest request = new TransactionRequest();
-                request.setFromAccountId("ACC009");
-                request.setToAccountId(NORMAL_ACCOUNTS.get(
-                    random.nextInt(NORMAL_ACCOUNTS.size())));
-                request.setAmount(41000 + random.nextDouble() * 8000);
-                request.setCurrency("INR");
-                request.setTransactionType("TRANSFER");
-                transactionService.processTransaction(request);
+                double amount = 41000 + random.nextDouble() * 8000;
+                String target = CLEAN_ACCOUNTS.get(random.nextInt(CLEAN_ACCOUNTS.size()));
+                createLiveTransfer(session, "ACC044", target, amount);
                 Thread.sleep(500);
             }
-        } catch (Exception e) {
-            // ignore
-        }
+        } catch (Exception ignored) {}
+    }
+
+    private void createLiveTransfer(Session session, String from, String to, double amount) {
+        String txId = UUID.randomUUID().toString();
+        session.run(
+            "MATCH (a:Account {accountId: $from}) " +
+            "MATCH (b:Account {accountId: $to}) " +
+            "CREATE (a)-[:TRANSFER {transactionId: $txId, amount: $amount, " +
+            "timestamp: toString(datetime()), currency: 'INR', flagged: true}]->(b)",
+            Map.of("from", from, "to", to, "txId", txId, "amount", amount)
+        );
+
+        TransactionRequest req = new TransactionRequest();
+        req.setFromAccountId(from);
+        req.setToAccountId(to);
+        req.setAmount(amount);
+        req.setCurrency("INR");
+        req.setTransactionType("TRANSFER");
+        try { transactionService.processTransaction(req); } catch (Exception ignored) {}
     }
 }

@@ -1,56 +1,62 @@
 package com.fingraph.fraud;
 
-import com.fingraph.repository.TransactionRepository;
+import org.neo4j.driver.Driver;
+import org.neo4j.driver.Session;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
-import com.fingraph.model.Transaction;
+import java.util.Map;
 
 @Component
 public class MuleDetector {
 
-    private final TransactionRepository transactionRepository;
+    private final Driver neo4jDriver;
 
-    public MuleDetector(TransactionRepository transactionRepository) {
-        this.transactionRepository = transactionRepository;
+    public MuleDetector(Driver neo4jDriver) {
+        this.neo4jDriver = neo4jDriver;
     }
 
     public boolean detect(String accountId) {
-        try {
-            List<Transaction> incoming = transactionRepository
-                .findByToAccountId(accountId);
-            List<Transaction> outgoing = transactionRepository
-                .findByFromAccountId(accountId);
+        try (Session session = neo4jDriver.session()) {
+            var inResult = session.run(
+                "MATCH ()-[t:TRANSFER]->(a:Account {accountId: $accountId}) " +
+                "RETURN count(t) as inCount, sum(toFloat(t.amount)) as inAmount",
+                Map.of("accountId", accountId)
+            );
+            var outResult = session.run(
+                "MATCH (a:Account {accountId: $accountId})-[t:TRANSFER]->() " +
+                "RETURN count(t) as outCount, sum(toFloat(t.amount)) as outAmount",
+                Map.of("accountId", accountId)
+            );
 
-            if (incoming.isEmpty() || outgoing.isEmpty()) return false;
+            long inCount = 0, outCount = 0;
+            double inAmount = 0, outAmount = 0;
 
-            // Mule behavior: receives and immediately forwards
-            // High ratio of outgoing to incoming
-            double ratio = (double) outgoing.size() / incoming.size();
+            if (inResult.hasNext()) {
+                var r = inResult.next();
+                inCount = r.get("inCount").asLong(0);
+                inAmount = r.get("inAmount").asDouble(0);
+            }
+            if (outResult.hasNext()) {
+                var r = outResult.next();
+                outCount = r.get("outCount").asLong(0);
+                outAmount = r.get("outAmount").asDouble(0);
+            }
 
-            // Check if amounts are similar (pass-through behavior)
-            double totalIn = incoming.stream()
-                .mapToDouble(Transaction::getAmount).sum();
-            double totalOut = outgoing.stream()
-                .mapToDouble(Transaction::getAmount).sum();
+            if (inCount == 0 || outCount == 0) return false;
 
-            double amountRatio = totalOut / totalIn;
+            double txRatio = (double) outCount / inCount;
+            double amountRatio = inAmount > 0 ? outAmount / inAmount : 0;
 
-            return ratio >= 0.8 && amountRatio >= 0.7;
+            // Mule: receives and forwards most funds with high frequency
+            return txRatio >= 0.7 && amountRatio >= 0.6 && inCount >= 5;
         } catch (Exception e) {
             return false;
         }
     }
 
-    public int getScore() {
-        return 20;
-    }
-
-    public String getPatternName() {
-        return "MULE";
-    }
-
+    public int getScore() { return 20; }
+    public String getPatternName() { return "MULE"; }
     public String getReason() {
-        return "Account shows mule behavior: receives and immediately forwards funds with no real economic activity";
+        return "Account receives and immediately forwards funds with no legitimate economic purpose — mule account behavior";
     }
 }
