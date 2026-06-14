@@ -3,7 +3,11 @@ import { useParams } from 'react-router-dom';
 import { getAccount, getAccountRisk, getAccountTransactions, getAccountAlerts, downloadReport } from '../services/api';
 import RiskBadge from '../components/RiskBadge';
 import PageHeader from '../components/PageHeader';
-import { Download, User, TrendingUp, AlertTriangle } from 'lucide-react';
+import { Download, User, TrendingUp, AlertTriangle, Brain, Loader } from 'lucide-react';
+import axios from 'axios';
+
+const BASE_URL = 'http://localhost:8080/api';
+const PAGE_SIZE = 25;
 
 export default function AccountDetail() {
   const { accountId } = useParams();
@@ -12,6 +16,9 @@ export default function AccountDetail() {
   const [transactions, setTransactions] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [txPage, setTxPage] = useState(PAGE_SIZE);
+  const [aiExplanation, setAiExplanation] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -36,6 +43,26 @@ export default function AccountDetail() {
       a.download = `report-${accountId}.pdf`;
       a.click();
     } catch { alert('Failed to download report'); }
+  };
+
+  const handleAiExplanation = async () => {
+    setAiLoading(true);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.get(`${BASE_URL}/accounts/${accountId}/risk`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const riskData = res.data;
+      const explRes = await axios.post(`${BASE_URL}/accounts/${accountId}/explain`,
+        { riskScore: riskData.riskScore, riskLevel: riskData.riskLevel, patterns: riskData.detectedPatterns, reasons: riskData.reasons },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setAiExplanation(explRes.data);
+    } catch {
+      setAiExplanation('AI explanation service not available. Configure Azure OpenAI on work laptop to enable this feature.');
+    } finally {
+      setAiLoading(false);
+    }
   };
 
   if (loading) return <div style={{ textAlign: 'center', color: 'rgba(255,255,255,0.4)', padding: '3rem' }}>Loading account...</div>;
@@ -79,7 +106,7 @@ export default function AccountDetail() {
             {[
               { label: 'Account Type', value: account.accountType },
               { label: 'Status', value: account.status },
-              { label: 'Balance', value: account.balance ? `₹${account.balance?.toLocaleString('en-IN')}` : '—' },
+              { label: 'Balance', value: account.balance ? `₹${account.balance?.toLocaleString('en-IN', { maximumFractionDigits: 0 })}` : '—' },
             ].map(({ label, value }) => (
               <div key={label} style={{ background: 'rgba(255,255,255,0.03)', borderRadius: '10px', padding: '0.75rem' }}>
                 <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.4)', marginBottom: '0.25rem' }}>{label}</div>
@@ -120,6 +147,33 @@ export default function AccountDetail() {
         </div>
       </div>
 
+      {/* AI Explanation Card */}
+      <div style={{ background: 'rgba(124,58,237,0.05)', border: '1px solid rgba(124,58,237,0.2)', borderRadius: '16px', padding: '1.5rem', marginBottom: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: aiExplanation ? '1rem' : 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <Brain size={20} color="#a78bfa" />
+            <div>
+              <div style={{ fontWeight: 600, color: 'white', fontSize: '0.95rem' }}>AI Risk Analysis</div>
+              <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.4)' }}>Powered by Azure OpenAI</div>
+            </div>
+          </div>
+          <button onClick={handleAiExplanation} disabled={aiLoading} style={{
+            display: 'flex', alignItems: 'center', gap: '0.5rem',
+            background: aiLoading ? 'rgba(124,58,237,0.1)' : 'linear-gradient(135deg, #7c3aed, #a78bfa)',
+            border: 'none', borderRadius: '8px', color: 'white',
+            padding: '0.5rem 1rem', fontSize: '0.8rem', fontWeight: 600,
+            cursor: aiLoading ? 'not-allowed' : 'pointer'
+          }}>
+            {aiLoading ? <><Loader size={14} style={{ animation: 'spin 1s linear infinite' }} /> Analyzing...</> : 'Generate AI Explanation'}
+          </button>
+        </div>
+        {aiExplanation && (
+          <div style={{ background: 'rgba(124,58,237,0.08)', borderRadius: '10px', padding: '1rem', fontSize: '0.875rem', color: 'rgba(255,255,255,0.8)', lineHeight: 1.6 }}>
+            {aiExplanation}
+          </div>
+        )}
+      </div>
+
       {/* Alerts */}
       {alerts.length > 0 && (
         <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', padding: '1.5rem', marginBottom: '1.5rem' }}>
@@ -146,32 +200,43 @@ export default function AccountDetail() {
         {transactions.length === 0 ? (
           <div style={{ textAlign: 'center', color: 'rgba(255,255,255,0.3)', padding: '2rem' }}>No transactions found</div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                {['TX ID', 'From', 'To', 'Amount', 'Type', 'Status', 'Time'].map(h => (
-                  <th key={h} style={{ padding: '0.75rem', textAlign: 'left', fontSize: '0.75rem', color: 'rgba(255,255,255,0.4)', fontWeight: 500 }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {transactions.map(tx => (
-                <tr key={tx.transactionId} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
-                  <td style={{ padding: '0.75rem', fontSize: '0.75rem', color: 'rgba(255,255,255,0.5)' }}>{tx.transactionId?.substring(0, 8)}...</td>
-                  <td style={{ padding: '0.75rem', fontSize: '0.8rem', color: 'white' }}>{tx.fromAccountId}</td>
-                  <td style={{ padding: '0.75rem', fontSize: '0.8rem', color: 'white' }}>{tx.toAccountId}</td>
-                  <td style={{ padding: '0.75rem', fontSize: '0.8rem', color: '#30d158', fontWeight: 600 }}>₹{tx.amount?.toLocaleString('en-IN')}</td>
-                  <td style={{ padding: '0.75rem', fontSize: '0.75rem', color: 'rgba(255,255,255,0.5)' }}>{tx.transactionType}</td>
-                  <td style={{ padding: '0.75rem' }}>
-                    <span style={{ fontSize: '0.7rem', padding: '0.2rem 0.6rem', borderRadius: '20px', background: tx.flagged ? 'rgba(255,59,48,0.1)' : 'rgba(48,209,88,0.1)', color: tx.flagged ? '#ff3b30' : '#30d158', border: `1px solid ${tx.flagged ? 'rgba(255,59,48,0.3)' : 'rgba(48,209,88,0.3)'}` }}>
-                      {tx.flagged ? 'Flagged' : 'Clean'}
-                    </span>
-                  </td>
-                  <td style={{ padding: '0.75rem', fontSize: '0.75rem', color: 'rgba(255,255,255,0.4)' }}>{tx.timestamp ? new Date(tx.timestamp).toLocaleString() : '—'}</td>
+          <>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                  {['TX ID', 'From', 'To', 'Amount', 'Type', 'Status', 'Time'].map(h => (
+                    <th key={h} style={{ padding: '0.75rem', textAlign: 'left', fontSize: '0.75rem', color: 'rgba(255,255,255,0.4)', fontWeight: 500 }}>{h}</th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {transactions.slice(0, txPage).map(tx => (
+                  <tr key={tx.transactionId} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                    <td style={{ padding: '0.75rem', fontSize: '0.75rem', color: 'rgba(255,255,255,0.5)' }}>{tx.transactionId?.substring(0, 8)}...</td>
+                    <td style={{ padding: '0.75rem', fontSize: '0.8rem', color: 'white' }}>{tx.fromAccountId}</td>
+                    <td style={{ padding: '0.75rem', fontSize: '0.8rem', color: 'white' }}>{tx.toAccountId}</td>
+                    <td style={{ padding: '0.75rem', fontSize: '0.8rem', color: '#30d158', fontWeight: 600 }}>₹{tx.amount?.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</td>
+                    <td style={{ padding: '0.75rem', fontSize: '0.75rem', color: 'rgba(255,255,255,0.5)' }}>{tx.transactionType}</td>
+                    <td style={{ padding: '0.75rem' }}>
+                      <span style={{ fontSize: '0.7rem', padding: '0.2rem 0.6rem', borderRadius: '20px', background: tx.flagged ? 'rgba(255,59,48,0.1)' : 'rgba(48,209,88,0.1)', color: tx.flagged ? '#ff3b30' : '#30d158', border: `1px solid ${tx.flagged ? 'rgba(255,59,48,0.3)' : 'rgba(48,209,88,0.3)'}` }}>
+                        {tx.flagged ? 'Flagged' : 'Clean'}
+                      </span>
+                    </td>
+                    <td style={{ padding: '0.75rem', fontSize: '0.75rem', color: 'rgba(255,255,255,0.4)' }}>{tx.timestamp ? new Date(tx.timestamp).toLocaleString() : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {txPage < transactions.length && (
+              <button onClick={() => setTxPage(prev => prev + PAGE_SIZE)} style={{
+                width: '100%', padding: '0.625rem', marginTop: '0.75rem',
+                background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)',
+                borderRadius: '8px', color: 'rgba(255,255,255,0.5)', cursor: 'pointer', fontSize: '0.8rem'
+              }}>
+                Load more ({transactions.length - txPage} remaining)
+              </button>
+            )}
+          </>
         )}
       </div>
     </div>

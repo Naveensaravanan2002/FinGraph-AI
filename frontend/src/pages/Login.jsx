@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { login } from '../services/api';
 import { Zap, Eye, EyeOff } from 'lucide-react';
@@ -32,7 +32,6 @@ export default function Login() {
       minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
       background: 'var(--bg-primary)', position: 'relative', overflow: 'hidden'
     }}>
-      {/* Background orbs */}
       <div style={{ position: 'absolute', width: '600px', height: '600px', borderRadius: '50%',
         background: 'radial-gradient(circle, rgba(0,212,255,0.05), transparent)',
         top: '-200px', left: '-200px', animation: 'backgroundMove 20s infinite' }} />
@@ -45,13 +44,11 @@ export default function Login() {
         border: '1px solid rgba(255,255,255,0.08)', borderRadius: '24px',
         padding: '3rem', width: '100%', maxWidth: '420px', position: 'relative', zIndex: 1
       }}>
-        {/* Logo */}
         <div style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
           <div style={{
             width: '56px', height: '56px', borderRadius: '16px',
             background: 'linear-gradient(135deg, #00d4ff, #7c3aed)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            margin: '0 auto 1rem'
+            display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem'
           }}>
             <Zap size={28} color="white" />
           </div>
@@ -59,7 +56,7 @@ export default function Login() {
             FinGraph AI
           </h1>
           <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.875rem' }}>
-            AML Detection Platform
+            AML Detection Platform — Authorized Access Only
           </p>
         </div>
 
@@ -68,14 +65,12 @@ export default function Login() {
             <label style={{ display: 'block', fontSize: '0.8rem', color: 'rgba(255,255,255,0.6)', marginBottom: '0.5rem', fontWeight: 500 }}>
               Username
             </label>
-            <input
-              type="text" value={form.username} placeholder="Enter username"
+            <input type="text" value={form.username} placeholder="Enter username"
               onChange={e => setForm({ ...form, username: e.target.value })}
               style={{
                 width: '100%', padding: '0.75rem 1rem',
                 background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)',
-                borderRadius: '10px', color: 'white', fontSize: '0.9rem', outline: 'none',
-                transition: 'border-color 0.2s'
+                borderRadius: '10px', color: 'white', fontSize: '0.9rem', outline: 'none'
               }}
               onFocus={e => e.target.style.borderColor = 'rgba(0,212,255,0.5)'}
               onBlur={e => e.target.style.borderColor = 'rgba(255,255,255,0.1)'}
@@ -87,14 +82,13 @@ export default function Login() {
               Password
             </label>
             <div style={{ position: 'relative' }}>
-              <input
-                type={showPass ? 'text' : 'password'} value={form.password} placeholder="Enter password"
+              <input type={showPass ? 'text' : 'password'} value={form.password}
+                placeholder="Enter password"
                 onChange={e => setForm({ ...form, password: e.target.value })}
                 style={{
                   width: '100%', padding: '0.75rem 2.5rem 0.75rem 1rem',
                   background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)',
-                  borderRadius: '10px', color: 'white', fontSize: '0.9rem', outline: 'none',
-                  transition: 'border-color 0.2s'
+                  borderRadius: '10px', color: 'white', fontSize: '0.9rem', outline: 'none'
                 }}
                 onFocus={e => e.target.style.borderColor = 'rgba(0,212,255,0.5)'}
                 onBlur={e => e.target.style.borderColor = 'rgba(255,255,255,0.1)'}
@@ -120,18 +114,15 @@ export default function Login() {
             background: 'linear-gradient(135deg, #00d4ff, #7c3aed)',
             border: 'none', borderRadius: '10px', color: 'white',
             fontSize: '0.9rem', fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer',
-            opacity: loading ? 0.7 : 1, transition: 'opacity 0.2s', marginTop: '0.5rem'
+            opacity: loading ? 0.7 : 1, marginTop: '0.5rem'
           }}>
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
 
-        <p style={{ textAlign: 'center', marginTop: '1.5rem', fontSize: '0.8rem', color: 'rgba(255,255,255,0.4)' }}>
-          Don't have an account?{' '}
-          <Link to="/register" style={{ color: '#00d4ff', textDecoration: 'none', fontWeight: 500 }}>
-            Register
-          </Link>
-        </p>
+        <div style={{ marginTop: '1.5rem', padding: '0.75rem', background: 'rgba(0,212,255,0.05)', border: '1px solid rgba(0,212,255,0.1)', borderRadius: '8px', fontSize: '0.75rem', color: 'rgba(255,255,255,0.4)', textAlign: 'center' }}>
+          Contact your system administrator for access
+        </div>
       </div>
     </div>
   );
