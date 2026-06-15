@@ -54,6 +54,10 @@ public class EscalationService {
             .findByActionId(request.getActionId())
             .orElseThrow(() -> new RuntimeException("Action not found"));
 
+        if (adminUsername != null && adminUsername.equals(action.getRecommendedBy())) {
+            throw new IllegalArgumentException("Maker-Checker violation: You cannot approve or reject your own recommendation.");
+        }
+
         action.setStatus(request.getDecision().equals("APPROVED") ?
             "APPROVED" : "REJECTED");
         action.setReviewedBy(adminUsername);
@@ -78,13 +82,9 @@ public class EscalationService {
                 alertRepository.save(alert);
             });
         } else {
-            // Rejected — clear the account
-            accountService.clearAccount(action.getAccountId(), adminUsername);
+            // Rejected — revert alert status to UNDER_REVIEW, keep account FLAGGED (do not clear)
             alertRepository.findByAlertId(action.getAlertId()).ifPresent(alert -> {
-                alert.setStatus("RESOLVED");
-                alert.setResolution("CLEARED");
-                alert.setResolvedBy(adminUsername);
-                alert.setResolvedAt(LocalDateTime.now());
+                alert.setStatus("UNDER_REVIEW");
                 alertRepository.save(alert);
             });
         }

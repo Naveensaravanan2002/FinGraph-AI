@@ -1,36 +1,34 @@
 package com.fingraph.fraud;
 
-import org.neo4j.driver.Driver;
-import org.neo4j.driver.Session;
+import org.springframework.data.neo4j.core.Neo4jClient;
 import org.springframework.stereotype.Component;
-
-import java.util.Map;
 
 @Component
 public class StructuringDetector {
 
-    private final Driver neo4jDriver;
+    private final Neo4jClient neo4jClient;
 
-    public StructuringDetector(Driver neo4jDriver) {
-        this.neo4jDriver = neo4jDriver;
+    public StructuringDetector(Neo4jClient neo4jClient) {
+        this.neo4jClient = neo4jClient;
     }
 
-    public boolean detect(String accountId) {
-        try (Session session = neo4jDriver.session()) {
-            var result = session.run(
+    public boolean detect(String accountId, String lastCleared) {
+        try {
+            Long structureCount = neo4jClient.query(
                 "MATCH (a:Account {accountId: $accountId})-[t:TRANSFER]->() " +
                 "WHERE toFloat(t.amount) >= 40000 AND toFloat(t.amount) < 50000 " +
-                "RETURN count(t) as structureCount",
-                Map.of("accountId", accountId)
-            );
-            if (result.hasNext()) {
-                long count = result.next().get("structureCount").asLong(0);
-                return count >= 3;
-            }
+                "AND t.timestamp > $lastCleared " +
+                "RETURN count(t) as structureCount"
+            )
+            .bind(accountId).to("accountId")
+            .bind(lastCleared).to("lastCleared")
+            .fetchAs(Long.class)
+            .one()
+            .orElse(0L);
+            return structureCount >= 3;
         } catch (Exception e) {
             return false;
         }
-        return false;
     }
 
     public int getScore() { return 25; }

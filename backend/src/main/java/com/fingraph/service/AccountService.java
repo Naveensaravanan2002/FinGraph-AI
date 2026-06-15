@@ -5,14 +5,21 @@ import com.fingraph.repository.AccountRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.time.LocalDateTime;
 
 @Service
 public class AccountService {
 
     private final AccountRepository accountRepository;
+    private final com.fingraph.repository.AlertRepository alertRepository;
+    private final com.fingraph.repository.EscalationRepository escalationRepository;
 
-    public AccountService(AccountRepository accountRepository) {
+    public AccountService(AccountRepository accountRepository,
+                          com.fingraph.repository.AlertRepository alertRepository,
+                          com.fingraph.repository.EscalationRepository escalationRepository) {
         this.accountRepository = accountRepository;
+        this.alertRepository = alertRepository;
+        this.escalationRepository = escalationRepository;
     }
 
     public Account getAccount(String accountId) {
@@ -65,6 +72,78 @@ public class AccountService {
         account.setRiskLevel("LOW");
         account.setFlagReason(null);
         account.setApprovedBy(clearedBy);
+        account.setLastClearedAt(LocalDateTime.now());
+        account.setDetectedPatterns(null);
         return accountRepository.save(account);
+    }
+
+    public Account directBlockAccount(String accountId, String adminUsername, String reason) {
+        Account account = blockAccount(accountId, adminUsername);
+        
+        // Resolve all active alerts for this account
+        alertRepository.findByAccountId(accountId).forEach(alert -> {
+            if (!"RESOLVED".equals(alert.getStatus())) {
+                alert.setStatus("RESOLVED");
+                alert.setResolution("BLOCKED");
+                alert.setResolvedBy(adminUsername);
+                alert.setResolvedAt(LocalDateTime.now());
+                alertRepository.save(alert);
+            }
+        });
+        
+        auditEmergencyAction(accountId, adminUsername, "EMERGENCY_BLOCK", reason);
+        return account;
+    }
+
+    public Account directClearAccount(String accountId, String adminUsername, String reason) {
+        Account account = clearAccount(accountId, adminUsername);
+        
+        // Resolve all active alerts for this account
+        alertRepository.findByAccountId(accountId).forEach(alert -> {
+            if (!"RESOLVED".equals(alert.getStatus())) {
+                alert.setStatus("RESOLVED");
+                alert.setResolution("CLEARED");
+                alert.setResolvedBy(adminUsername);
+                alert.setResolvedAt(LocalDateTime.now());
+                alertRepository.save(alert);
+            }
+        });
+        
+        auditEmergencyAction(accountId, adminUsername, "EMERGENCY_CLEAR", reason);
+        return account;
+    }
+
+    public Account directUnblockAccount(String accountId, String adminUsername, String reason) {
+        Account account = clearAccount(accountId, adminUsername);
+        
+        // Resolve all active alerts for this account
+        alertRepository.findByAccountId(accountId).forEach(alert -> {
+            if (!"RESOLVED".equals(alert.getStatus())) {
+                alert.setStatus("RESOLVED");
+                alert.setResolution("CLEARED");
+                alert.setResolvedBy(adminUsername);
+                alert.setResolvedAt(LocalDateTime.now());
+                alertRepository.save(alert);
+            }
+        });
+        
+        auditEmergencyAction(accountId, adminUsername, "EMERGENCY_UNBLOCK", reason);
+        return account;
+    }
+
+    private void auditEmergencyAction(String accountId, String adminUsername, String actionType, String reason) {
+        com.fingraph.model.EscalationAction audit = new com.fingraph.model.EscalationAction();
+        audit.setActionId(java.util.UUID.randomUUID().toString());
+        audit.setAccountId(accountId);
+        audit.setAlertId("EMERGENCY");
+        audit.setRecommendedBy(adminUsername);
+        audit.setRecommendation(actionType);
+        audit.setAnalystNote("Emergency override action initiated by admin.");
+        audit.setStatus("APPROVED");
+        audit.setReviewedBy(adminUsername);
+        audit.setAdminNote(reason != null ? reason : "No reason provided.");
+        audit.setCreatedAt(LocalDateTime.now());
+        audit.setReviewedAt(LocalDateTime.now());
+        escalationRepository.save(audit);
     }
 }

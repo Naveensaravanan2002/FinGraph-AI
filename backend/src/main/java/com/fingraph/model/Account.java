@@ -56,4 +56,10 @@ public class Account {
 
     @Property
     private String approvedBy; // admin username who approved block
+
+    @Property
+    private LocalDateTime lastClearedAt;
+
+    @Property
+    private String detectedPatterns;
 }

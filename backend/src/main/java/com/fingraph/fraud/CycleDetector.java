@@ -1,37 +1,34 @@
 package com.fingraph.fraud;
 
-import org.neo4j.driver.Driver;
-import org.neo4j.driver.Session;
+import org.springframework.data.neo4j.core.Neo4jClient;
 import org.springframework.stereotype.Component;
-
-import java.util.Map;
 
 @Component
 public class CycleDetector {
 
-    private final Driver neo4jDriver;
+    private final Neo4jClient neo4jClient;
 
-    public CycleDetector(Driver neo4jDriver) {
-        this.neo4jDriver = neo4jDriver;
+    public CycleDetector(Neo4jClient neo4jClient) {
+        this.neo4jClient = neo4jClient;
     }
 
-    public boolean detect(String accountId) {
-        try (Session session = neo4jDriver.session()) {
-            // Check for actual graph cycles using TRANSFER relationships
-            var result = session.run(
+    public boolean detect(String accountId, String lastCleared) {
+        try {
+            Long cycleCount = neo4jClient.query(
                 "MATCH path = (a:Account {accountId: $accountId})" +
                 "-[:TRANSFER*2..5]->(a) " +
-                "RETURN count(path) as cycleCount",
-                Map.of("accountId", accountId)
-            );
-            if (result.hasNext()) {
-                long count = result.next().get("cycleCount").asLong(0);
-                return count > 0;
-            }
+                "WHERE ALL(r IN relationships(path) WHERE r.timestamp > $lastCleared) " +
+                "RETURN count(path) as cycleCount"
+            )
+            .bind(accountId).to("accountId")
+            .bind(lastCleared).to("lastCleared")
+            .fetchAs(Long.class)
+            .one()
+            .orElse(0L);
+            return cycleCount > 0;
         } catch (Exception e) {
             return false;
         }
-        return false;
     }
 
     public int getScore() { return 35; }

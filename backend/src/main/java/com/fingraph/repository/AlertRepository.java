@@ -67,4 +67,11 @@ public interface AlertRepository extends Neo4jRepository<Alert, Long> {
 
     @Query("MATCH (a:Alert) WHERE a.detectedPatterns CONTAINS 'MULE' RETURN count(a)")
     Long countMuleDetections();
+
+    @Query("""
+        MATCH (a:Alert)
+        WHERE a.accountId = $accountId AND a.status IN ['OPEN', 'UNDER_REVIEW', 'ESCALATED']
+        RETURN a LIMIT 1
+        """)
+    Optional<Alert> findActiveAlertByAccountId(String accountId);
 }

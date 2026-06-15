@@ -68,20 +68,81 @@ public class AdminController {
     }
 
     @PutMapping("/users/{username}/deactivate")
-    public ResponseEntity<String> deactivateUser(@PathVariable String username) {
-        userRepository.findByUsername(username).ifPresent(user -> {
-            user.setIsActive(false);
-            userRepository.save(user);
-        });
+    public ResponseEntity<String> deactivateUser(
+            @PathVariable String username,
+            org.springframework.security.core.Authentication auth) {
+        com.fingraph.model.User user = userRepository.findByUsername(username)
+            .orElseThrow(() -> new RuntimeException("User not found"));
+        if ("ADMIN".equals(user.getRole())) {
+            throw new IllegalArgumentException("Cannot deactivate an Admin account.");
+        }
+        if (auth.getName().equals(username)) {
+            throw new IllegalArgumentException("Cannot deactivate your own account.");
+        }
+        user.setIsActive(false);
+        userRepository.save(user);
         return ResponseEntity.ok("User deactivated");
     }
 
     @PutMapping("/users/{username}/activate")
-    public ResponseEntity<String> activateUser(@PathVariable String username) {
-        userRepository.findByUsername(username).ifPresent(user -> {
-            user.setIsActive(true);
-            userRepository.save(user);
-        });
+    public ResponseEntity<String> activateUser(
+            @PathVariable String username,
+            org.springframework.security.core.Authentication auth) {
+        com.fingraph.model.User user = userRepository.findByUsername(username)
+            .orElseThrow(() -> new RuntimeException("User not found"));
+        if ("ADMIN".equals(user.getRole())) {
+            throw new IllegalArgumentException("Cannot activate/modify an Admin account.");
+        }
+        user.setIsActive(true);
+        userRepository.save(user);
         return ResponseEntity.ok("User activated");
+    }
+
+    @DeleteMapping("/users/{username}")
+    public ResponseEntity<String> deleteUser(
+            @PathVariable String username,
+            org.springframework.security.core.Authentication auth) {
+        com.fingraph.model.User user = userRepository.findByUsername(username)
+            .orElseThrow(() -> new RuntimeException("User not found"));
+        if ("ADMIN".equals(user.getRole())) {
+            throw new IllegalArgumentException("Cannot delete an Admin account.");
+        }
+        if (auth.getName().equals(username)) {
+            throw new IllegalArgumentException("Cannot delete your own account.");
+        }
+        userRepository.delete(user);
+        return ResponseEntity.ok("User deleted");
+    }
+
+    @PutMapping("/accounts/{accountId}/block")
+    public ResponseEntity<?> emergencyBlockAccount(
+            @PathVariable String accountId,
+            @RequestParam(required = false) String reason,
+            org.springframework.security.core.Authentication auth) {
+        return ResponseEntity.ok(
+            accountService.directBlockAccount(accountId, auth.getName(), reason));
+    }
+
+    @PutMapping("/accounts/{accountId}/clear")
+    public ResponseEntity<?> emergencyClearAccount(
+            @PathVariable String accountId,
+            @RequestParam(required = false) String reason,
+            org.springframework.security.core.Authentication auth) {
+        return ResponseEntity.ok(
+            accountService.directClearAccount(accountId, auth.getName(), reason));
+    }
+
+    @PutMapping("/accounts/{accountId}/unblock")
+    public ResponseEntity<?> emergencyUnblockAccount(
+            @PathVariable String accountId,
+            @RequestParam(required = false) String reason,
+            org.springframework.security.core.Authentication auth) {
+        return ResponseEntity.ok(
+            accountService.directUnblockAccount(accountId, auth.getName(), reason));
+    }
+
+    @ExceptionHandler(value = {IllegalArgumentException.class, RuntimeException.class})
+    public ResponseEntity<?> handleException(Exception e) {
+        return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
     }
 }

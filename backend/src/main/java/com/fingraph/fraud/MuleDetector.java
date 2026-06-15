@@ -1,7 +1,6 @@
 package com.fingraph.fraud;
 
-import org.neo4j.driver.Driver;
-import org.neo4j.driver.Session;
+import org.springframework.data.neo4j.core.Neo4jClient;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -9,37 +8,52 @@ import java.util.Map;
 @Component
 public class MuleDetector {
 
-    private final Driver neo4jDriver;
+    private final Neo4jClient neo4jClient;
 
-    public MuleDetector(Driver neo4jDriver) {
-        this.neo4jDriver = neo4jDriver;
+    public MuleDetector(Neo4jClient neo4jClient) {
+        this.neo4jClient = neo4jClient;
     }
 
-    public boolean detect(String accountId) {
-        try (Session session = neo4jDriver.session()) {
-            var inResult = session.run(
+    public boolean detect(String accountId, String lastCleared) {
+        try {
+            Map<String, Object> inResult = neo4jClient.query(
                 "MATCH ()-[t:TRANSFER]->(a:Account {accountId: $accountId}) " +
-                "RETURN count(t) as inCount, sum(toFloat(t.amount)) as inAmount",
-                Map.of("accountId", accountId)
-            );
-            var outResult = session.run(
+                "WHERE t.timestamp > $lastCleared " +
+                "RETURN count(t) as inCount, sum(toFloat(t.amount)) as inAmount"
+            )
+            .bind(accountId).to("accountId")
+            .bind(lastCleared).to("lastCleared")
+            .fetch()
+            .one()
+            .orElse(Map.of());
+
+            Map<String, Object> outResult = neo4jClient.query(
                 "MATCH (a:Account {accountId: $accountId})-[t:TRANSFER]->() " +
-                "RETURN count(t) as outCount, sum(toFloat(t.amount)) as outAmount",
-                Map.of("accountId", accountId)
-            );
+                "WHERE t.timestamp > $lastCleared " +
+                "RETURN count(t) as outCount, sum(toFloat(t.amount)) as outAmount"
+            )
+            .bind(accountId).to("accountId")
+            .bind(lastCleared).to("lastCleared")
+            .fetch()
+            .one()
+            .orElse(Map.of());
 
-            long inCount = 0, outCount = 0;
-            double inAmount = 0, outAmount = 0;
+            long inCount = 0;
+            double inAmount = 0.0;
+            long outCount = 0;
+            double outAmount = 0.0;
 
-            if (inResult.hasNext()) {
-                var r = inResult.next();
-                inCount = r.get("inCount").asLong(0);
-                inAmount = r.get("inAmount").asDouble(0);
+            if (inResult.containsKey("inCount") && inResult.get("inCount") != null) {
+                inCount = ((Number) inResult.get("inCount")).longValue();
             }
-            if (outResult.hasNext()) {
-                var r = outResult.next();
-                outCount = r.get("outCount").asLong(0);
-                outAmount = r.get("outAmount").asDouble(0);
+            if (inResult.containsKey("inAmount") && inResult.get("inAmount") != null) {
+                inAmount = ((Number) inResult.get("inAmount")).doubleValue();
+            }
+            if (outResult.containsKey("outCount") && outResult.get("outCount") != null) {
+                outCount = ((Number) outResult.get("outCount")).longValue();
+            }
+            if (outResult.containsKey("outAmount") && outResult.get("outAmount") != null) {
+                outAmount = ((Number) outResult.get("outAmount")).doubleValue();
             }
 
             if (inCount == 0 || outCount == 0) return false;

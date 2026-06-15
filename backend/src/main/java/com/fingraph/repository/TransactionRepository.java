@@ -64,4 +64,32 @@ public interface TransactionRepository extends Neo4jRepository<Transaction, Long
         RETURN t ORDER BY t.timestamp DESC LIMIT 50
         """)
     List<Transaction> findLatestByAccount(String accountId);
+
+    @Query("""
+        MATCH (from:Account {accountId: $fromId})
+        MATCH (to:Account {accountId: $toId})
+        CREATE (from)-[:TRANSFER {
+            transactionId: $txId,
+            amount: $amount,
+            timestamp: $timestamp,
+            currency: $currency,
+            flagged: $flagged,
+            transactionType: 'TRANSFER'
+        }]->(to)
+        """)
+    void createTransferRelationship(
+        String fromId,
+        String toId,
+        String txId,
+        Double amount,
+        String timestamp,
+        String currency,
+        Boolean flagged
+    );
+
+    @Query("""
+        MATCH ()-[t:TRANSFER {transactionId: $txId}]->()
+        SET t.flagged = $flagged
+        """)
+    void updateTransferRelationshipFlagged(String txId, Boolean flagged);
 }

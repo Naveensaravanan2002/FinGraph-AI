@@ -8,6 +8,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Arrays;
+import java.util.Collections;
 
 @RestController
 @RequestMapping("/api/accounts")
@@ -37,7 +39,25 @@ public class AccountController {
     @GetMapping("/{accountId}/risk")
     public ResponseEntity<RiskResponse> getAccountRisk(
             @PathVariable String accountId) {
-        return ResponseEntity.ok(riskScoringService.calculateRisk(accountId));
+        Account account = accountService.getAccount(accountId);
+        
+        List<String> patterns = account.getDetectedPatterns() != null && !account.getDetectedPatterns().isEmpty()
+            ? Arrays.asList(account.getDetectedPatterns().split(","))
+            : Collections.emptyList();
+            
+        List<String> reasons = account.getFlagReason() != null && !account.getFlagReason().isEmpty()
+            ? Arrays.asList(account.getFlagReason().split(", "))
+            : Collections.emptyList();
+            
+        RiskResponse response = new RiskResponse(
+            account.getAccountId(),
+            account.getRiskScore() != null ? account.getRiskScore() : 0,
+            account.getRiskLevel() != null ? account.getRiskLevel() : "LOW",
+            patterns,
+            reasons,
+            0L
+        );
+        return ResponseEntity.ok(response);
     }
 
     @GetMapping("/{accountId}/connected")

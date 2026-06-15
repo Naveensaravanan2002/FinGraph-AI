@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { getAccount, getAccountRisk, getAccountTransactions, getAccountAlerts, downloadReport } from '../services/api';
+import { 
+  getAccount, getAccountRisk, getAccountTransactions, getAccountAlerts, 
+  downloadReport, getAiExplanation, emergencyBlockAccount, 
+  emergencyClearAccount, emergencyUnblockAccount 
+} from '../services/api';
 import RiskBadge from '../components/RiskBadge';
 import PageHeader from '../components/PageHeader';
-import { Download, User, TrendingUp, AlertTriangle, Brain, Loader } from 'lucide-react';
-import axios from 'axios';
+import ThemedModal from '../components/ThemedModal';
+import { Download, User, TrendingUp, AlertTriangle, Brain, Loader, Shield } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
-const BASE_URL = 'http://localhost:8080/api';
 const PAGE_SIZE = 25;
 
 export default function AccountDetail() {
   const { accountId } = useParams();
+  const { user } = useAuth();
   const [account, setAccount] = useState(null);
   const [risk, setRisk] = useState(null);
   const [transactions, setTransactions] = useState([]);
@@ -19,19 +24,31 @@ export default function AccountDetail() {
   const [txPage, setTxPage] = useState(PAGE_SIZE);
   const [aiExplanation, setAiExplanation] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
+  const [modalConfig, setModalConfig] = useState(null);
+  const [reasonText, setReasonText] = useState('');
 
-  useEffect(() => {
-    Promise.all([
-      getAccount(accountId),
-      getAccountRisk(accountId),
-      getAccountTransactions(accountId),
-      getAccountAlerts(accountId)
-    ]).then(([acc, rsk, txs, als]) => {
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const [acc, rsk, txs, als] = await Promise.all([
+        getAccount(accountId),
+        getAccountRisk(accountId),
+        getAccountTransactions(accountId),
+        getAccountAlerts(accountId)
+      ]);
       setAccount(acc.data);
       setRisk(rsk.data);
       setTransactions(txs.data);
       setAlerts(als.data);
-    }).finally(() => setLoading(false));
+    } catch (error) {
+      console.error("Failed to load account details", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
   }, [accountId]);
 
   const handleDownload = async () => {
@@ -42,27 +59,125 @@ export default function AccountDetail() {
       a.href = url;
       a.download = `report-${accountId}.pdf`;
       a.click();
-    } catch { alert('Failed to download report'); }
+    } catch {
+      setModalConfig({
+        title: 'Download Failed',
+        description: 'Failed to download PDF report. Please try again later.',
+        confirmText: 'Close',
+        confirmColor: '#ff3b30',
+        showCancel: false,
+        onConfirm: () => setModalConfig(null)
+      });
+    }
   };
 
   const handleAiExplanation = async () => {
     setAiLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${BASE_URL}/accounts/${accountId}/risk`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const riskData = res.data;
-      const explRes = await axios.post(`${BASE_URL}/accounts/${accountId}/explain`,
-        { riskScore: riskData.riskScore, riskLevel: riskData.riskLevel, patterns: riskData.detectedPatterns, reasons: riskData.reasons },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      setAiExplanation(explRes.data);
+      const res = await getAiExplanation(accountId);
+      setAiExplanation(res.data);
     } catch {
       setAiExplanation('AI explanation service not available. Configure Azure OpenAI on work laptop to enable this feature.');
     } finally {
       setAiLoading(false);
     }
+  };
+
+  const handleEmergencyBlock = () => {
+    setReasonText('');
+    setModalConfig({
+      title: 'Emergency Block Account',
+      description: `You are initiating an emergency BLOCK on account ${accountId}.\nThis will bypass the standard Analyst recommendation workflow, immediately freeze the account, and automatically resolve all active alerts.\n\nPlease provide an administrative reason for this override:`,
+      showInput: true,
+      confirmText: 'Execute Block',
+      confirmColor: '#ff3b30', // Red
+      icon: Shield,
+      showCancel: true,
+      onConfirm: async () => {
+        const reason = reasonText;
+        setModalConfig(null);
+        try {
+          const res = await emergencyBlockAccount(accountId, reason);
+          setAccount(res.data);
+          // Reload details
+          loadData();
+        } catch (err) {
+          const errMsg = err.response?.data?.message || err.response?.data || 'Failed to emergency block account.';
+          setModalConfig({
+            title: 'Action Failed',
+            description: errMsg,
+            confirmText: 'Close',
+            confirmColor: '#ff3b30',
+            showCancel: false,
+            onConfirm: () => setModalConfig(null)
+          });
+        }
+      }
+    });
+  };
+
+  const handleEmergencyClear = () => {
+    setReasonText('');
+    setModalConfig({
+      title: 'Emergency Clear Account',
+      description: `You are initiating an emergency CLEAR on account ${accountId}.\nThis will bypass the standard Analyst recommendation workflow, reset the account risk status to ACTIVE (LOW risk), and resolve all active alerts.\n\nPlease provide an administrative reason for this override:`,
+      showInput: true,
+      confirmText: 'Execute Clear',
+      confirmColor: '#30d158', // Green
+      icon: Shield,
+      showCancel: true,
+      onConfirm: async () => {
+        const reason = reasonText;
+        setModalConfig(null);
+        try {
+          const res = await emergencyClearAccount(accountId, reason);
+          setAccount(res.data);
+          loadData();
+        } catch (err) {
+          const errMsg = err.response?.data?.message || err.response?.data || 'Failed to emergency clear account.';
+          setModalConfig({
+            title: 'Action Failed',
+            description: errMsg,
+            confirmText: 'Close',
+            confirmColor: '#ff3b30',
+            showCancel: false,
+            onConfirm: () => setModalConfig(null)
+          });
+        }
+      }
+    });
+  };
+
+  const handleEmergencyUnblock = () => {
+    setReasonText('');
+    setModalConfig({
+      title: 'Emergency Unblock Account',
+      description: `You are initiating an emergency UNBLOCK on account ${accountId}.\nThis will transition the account back to ACTIVE status (LOW risk) and resolve any active alerts.\n\nPlease provide an administrative reason for this override:`,
+      showInput: true,
+      confirmText: 'Execute Unblock',
+      confirmColor: '#30d158', // Green
+      icon: Shield,
+      showCancel: true,
+      onConfirm: async () => {
+        const reason = reasonText;
+        setModalConfig(null);
+        try {
+          const res = await emergencyUnblockAccount(accountId, reason);
+          setAccount(res.data);
+          loadData();
+        } catch (err) {
+          const errMsg = err.response?.data?.message || err.response?.data || 'Failed to emergency unblock account.';
+          setModalConfig({
+            title: 'Action Failed',
+            description: errMsg,
+            confirmText: 'Close',
+            confirmColor: '#ff3b30',
+            showCancel: false,
+            onConfirm: () => setModalConfig(null)
+          });
+        }
+      }
+    });
   };
 
   if (loading) return <div style={{ textAlign: 'center', color: 'rgba(255,255,255,0.4)', padding: '3rem' }}>Loading account...</div>;
@@ -88,7 +203,7 @@ export default function AccountDetail() {
       />
 
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '1.5rem', marginBottom: '1.5rem' }}>
-        {/* Account info */}
+        {/* Left Side: Account Info */}
         <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', padding: '1.5rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
             <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: 'linear-gradient(135deg, #00d4ff22, #7c3aed22)', border: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -122,32 +237,74 @@ export default function AccountDetail() {
           )}
         </div>
 
-        {/* Risk Score */}
-        <div style={{ background: 'rgba(255,255,255,0.04)', border: `1px solid ${scoreColor}30`, borderRadius: '16px', padding: '1.5rem', textAlign: 'center' }}>
-          <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.4)', marginBottom: '1rem', textTransform: 'uppercase' }}>Risk Score</div>
-          <div style={{
-            width: '120px', height: '120px', borderRadius: '50%', margin: '0 auto 1rem',
-            background: `conic-gradient(${scoreColor} ${(risk?.riskScore || 0) * 3.6}deg, rgba(255,255,255,0.05) 0deg)`,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: `0 0 30px ${scoreColor}30`
-          }}>
-            <div style={{ width: '90px', height: '90px', borderRadius: '50%', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}>
-              <div style={{ fontSize: '2rem', fontWeight: 800, color: scoreColor }}>{risk?.riskScore || 0}</div>
-              <div style={{ fontSize: '0.6rem', color: 'rgba(255,255,255,0.4)' }}>/ 100</div>
+        {/* Right Side: Risk Score & Admin Actions */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          {/* Risk Score Card */}
+          <div style={{ background: 'rgba(255,255,255,0.04)', border: `1px solid ${scoreColor}30`, borderRadius: '16px', padding: '1.5rem', textAlign: 'center' }}>
+            <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.4)', marginBottom: '1rem', textTransform: 'uppercase' }}>Risk Score</div>
+            <div style={{
+              width: '120px', height: '120px', borderRadius: '50%', margin: '0 auto 1rem',
+              background: `conic-gradient(${scoreColor} ${(risk?.riskScore || 0) * 3.6}deg, rgba(255,255,255,0.05) 0deg)`,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              boxShadow: `0 0 30px ${scoreColor}30`
+            }}>
+              <div style={{ width: '90px', height: '90px', borderRadius: '50%', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}>
+                <div style={{ fontSize: '2rem', fontWeight: 800, color: scoreColor }}>{risk?.riskScore || 0}</div>
+                <div style={{ fontSize: '0.6rem', color: 'rgba(255,255,255,0.4)' }}>/ 100</div>
+              </div>
+            </div>
+            <div style={{ fontWeight: 600, color: scoreColor, marginBottom: '1rem' }}>{risk?.riskLevel || 'LOW'}</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {risk?.detectedPatterns?.map(p => (
+                <span key={p} style={{ background: `${scoreColor}15`, border: `1px solid ${scoreColor}30`, color: scoreColor, padding: '0.3rem 0.75rem', borderRadius: '20px', fontSize: '0.7rem', fontWeight: 500 }}>
+                  {p}
+                </span>
+              ))}
             </div>
           </div>
-          <div style={{ fontWeight: 600, color: scoreColor, marginBottom: '1rem' }}>{risk?.riskLevel || 'LOW'}</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-            {risk?.detectedPatterns?.map(p => (
-              <span key={p} style={{ background: `${scoreColor}15`, border: `1px solid ${scoreColor}30`, color: scoreColor, padding: '0.3rem 0.75rem', borderRadius: '20px', fontSize: '0.7rem', fontWeight: 500 }}>
-                {p}
-              </span>
-            ))}
-          </div>
+
+          {/* Admin Emergency Card (Visible to ADMIN only) */}
+          {user && user.role === 'ADMIN' && (
+            <div style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '16px', padding: '1.5rem' }}>
+              <h3 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'white', marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Shield size={16} color="#ef4444" /> Admin Emergency Override
+              </h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                {account.status !== 'BLOCKED' ? (
+                  <>
+                    <button onClick={handleEmergencyBlock} style={{
+                      width: '100%', padding: '0.75rem', background: 'rgba(255,59,48,0.1)',
+                      border: '1px solid rgba(255,59,48,0.3)', borderRadius: '10px',
+                      color: '#ff3b30', cursor: 'pointer', fontWeight: 600, fontSize: '0.875rem'
+                    }}>
+                      Direct Block Account
+                    </button>
+                    {account.status === 'FLAGGED' && (
+                      <button onClick={handleEmergencyClear} style={{
+                        width: '100%', padding: '0.75rem', background: 'rgba(48,209,88,0.1)',
+                        border: '1px solid rgba(48,209,88,0.3)', borderRadius: '10px',
+                        color: '#30d158', cursor: 'pointer', fontWeight: 600, fontSize: '0.875rem'
+                      }}>
+                        Direct Clear Account
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <button onClick={handleEmergencyUnblock} style={{
+                    width: '100%', padding: '0.75rem', background: 'rgba(48,209,88,0.1)',
+                    border: '1px solid rgba(48,209,88,0.3)', borderRadius: '10px',
+                    color: '#30d158', cursor: 'pointer', fontWeight: 600, fontSize: '0.875rem'
+                  }}>
+                    Direct Unblock Account
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* AI Explanation Card */}
+      {/* AI Explanation */}
       <div style={{ background: 'rgba(124,58,237,0.05)', border: '1px solid rgba(124,58,237,0.2)', borderRadius: '16px', padding: '1.5rem', marginBottom: '1.5rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: aiExplanation ? '1rem' : 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -164,7 +321,8 @@ export default function AccountDetail() {
             padding: '0.5rem 1rem', fontSize: '0.8rem', fontWeight: 600,
             cursor: aiLoading ? 'not-allowed' : 'pointer'
           }}>
-            {aiLoading ? <><Loader size={14} style={{ animation: 'spin 1s linear infinite' }} /> Analyzing...</> : 'Generate AI Explanation'}
+            {aiLoading ? <Loader size={14} style={{ animation: 'spin 1s linear infinite' }} /> : <Brain size={14} />}
+            {aiLoading ? 'Analyzing...' : 'Generate AI Explanation'}
           </button>
         </div>
         {aiExplanation && (
@@ -239,6 +397,15 @@ export default function AccountDetail() {
           </>
         )}
       </div>
+
+      {/* Themed Modal for confirmations and override input prompts */}
+      <ThemedModal
+        {...modalConfig}
+        show={modalConfig !== null}
+        inputValue={reasonText}
+        onInputChange={setReasonText}
+        onCancel={() => setModalConfig(null)}
+      />
     </div>
   );
 }

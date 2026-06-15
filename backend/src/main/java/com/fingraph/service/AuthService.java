@@ -39,6 +39,9 @@ public class AuthService {
         );
         User user = userRepository.findByUsername(request.getUsername())
             .orElseThrow(() -> new RuntimeException("User not found"));
+        if (user.getIsActive() != null && !user.getIsActive()) {
+            throw new RuntimeException("Your account has been deactivated. Please contact your system administrator.");
+        }
         user.setLastLoginAt(LocalDateTime.now());
         userRepository.save(user);
         String token = jwtUtil.generateToken(user.getUsername(), user.getRole());

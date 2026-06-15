@@ -20,8 +20,8 @@ export default function Login() {
       const res = await login(form);
       loginUser(res.data);
       navigate('/dashboard');
-    } catch {
-      setError('Invalid username or password');
+    } catch (err) {
+      setError(err.response?.data?.message || err.response?.data || 'Invalid username or password');
     } finally {
       setLoading(false);
     }

@@ -1,38 +1,34 @@
 package com.fingraph.fraud;
 
-import org.neo4j.driver.Driver;
-import org.neo4j.driver.Session;
+import org.springframework.data.neo4j.core.Neo4jClient;
 import org.springframework.stereotype.Component;
-
-import java.util.Map;
 
 @Component
 public class RapidMovementDetector {
 
-    private final Driver neo4jDriver;
+    private final Neo4jClient neo4jClient;
 
-    public RapidMovementDetector(Driver neo4jDriver) {
-        this.neo4jDriver = neo4jDriver;
+    public RapidMovementDetector(Neo4jClient neo4jClient) {
+        this.neo4jClient = neo4jClient;
     }
 
-    public boolean detect(String accountId) {
-        try (Session session = neo4jDriver.session()) {
-            // Detect rapid chain: funds moving through 3+ accounts within short time
-            var result = session.run(
+    public boolean detect(String accountId, String lastCleared) {
+        try {
+            Long chainCount = neo4jClient.query(
                 "MATCH (a:Account {accountId: $accountId})-[t1:TRANSFER]->(b:Account)" +
                 "-[t2:TRANSFER]->(c:Account) " +
-                "WHERE t1.timestamp IS NOT NULL AND t2.timestamp IS NOT NULL " +
-                "RETURN count(*) as chainCount",
-                Map.of("accountId", accountId)
-            );
-            if (result.hasNext()) {
-                long count = result.next().get("chainCount").asLong(0);
-                return count >= 3;
-            }
+                "WHERE t1.timestamp > $lastCleared AND t2.timestamp > $lastCleared " +
+                "RETURN count(*) as chainCount"
+            )
+            .bind(accountId).to("accountId")
+            .bind(lastCleared).to("lastCleared")
+            .fetchAs(Long.class)
+            .one()
+            .orElse(0L);
+            return chainCount >= 3;
         } catch (Exception e) {
             return false;
         }
-        return false;
     }
 
     public int getScore() { return 25; }

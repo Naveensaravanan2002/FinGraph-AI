@@ -24,7 +24,7 @@ public class EscalationController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ANALYST', 'ADMIN')")
+    @PreAuthorize("hasRole('ANALYST')")
     public ResponseEntity<EscalationAction> createEscalation(
             @Valid @RequestBody EscalationRequest request,
             Authentication auth) {
@@ -34,11 +34,15 @@ public class EscalationController {
 
     @PostMapping("/admin/action")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<EscalationAction> processAdminAction(
+    public ResponseEntity<?> processAdminAction(
             @Valid @RequestBody AdminActionRequest request,
             Authentication auth) {
-        return ResponseEntity.ok(
-            escalationService.processAdminAction(request, auth.getName()));
+        try {
+            return ResponseEntity.ok(
+                escalationService.processAdminAction(request, auth.getName()));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(java.util.Map.of("message", e.getMessage()));
+        }
     }
 
     @GetMapping("/pending")
